@@ -5,6 +5,8 @@
 """
 from doc_ingest.extract import extract
 from doc_ingest.models import Block, DocProfile, ExtractResult, PageProfile, Route
+from doc_ingest.reward import RewardBreakdown, RewardWeights, mean_reward, reward
+from doc_ingest.serialize import dump_result, load_result, result_from_dict, result_to_dict
 from doc_ingest.validators.base import ValidationReport, Validator
 
 __all__ = [
@@ -16,5 +18,15 @@ __all__ = [
     "Route",
     "ValidationReport",
     "Validator",
+    # 보상(채점) — Path A 프롬프트 최적화용
+    "reward",
+    "mean_reward",
+    "RewardWeights",
+    "RewardBreakdown",
+    # 직렬화 — expected.json 박제/로드
+    "result_to_dict",
+    "result_from_dict",
+    "dump_result",
+    "load_result",
 ]
 __version__ = "0.1.0"

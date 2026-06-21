@@ -1,0 +1,41 @@
+{
+  "path": "sample_articles/input.pdf",
+  "strategy": "text_layer",
+  "route": "text_layer",
+  "blocks": [
+    {
+      "kind": "paragraph",
+      "text": "Article 1 (Purpose). This Act aims to test the doc-ingest pipeline.",
+      "page_no": 1,
+      "bbox": [
+        72.0,
+        59.099998474121094,
+        412.7999267578125,
+        75.58799743652344
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "text": "Article 2 (Definitions). The terms used in this Act are as follows.",
+      "page_no": 1,
+      "bbox": [
+        72.0,
+        87.0999984741211,
+        408.1079406738281,
+        103.58799743652344
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "text": "Article 3 (Scope). This Act applies to all sample documents.",
+      "page_no": 1,
+      "bbox": [
+        72.0,
+        115.0999984741211,
+        388.1159362792969,
+        131.58799743652344
+      ]
+    }
+  ],
+  "meta": {}
+}
