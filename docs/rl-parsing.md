@@ -232,9 +232,41 @@ def mean_reward(pairs: list[tuple[ExtractResult, ExtractResult]]) -> float:
 
 ---
 
-## 5. 다음 단계
+## 5. 최적화 루프 드라이버 (`optimize.py`)
 
-- [ ] `tests/fixtures/pdf/<case>/` 픽스처 골격 + 로더(`expected.json` ↔ `ExtractResult`)
-- [ ] `reward.py` 의 `_text_f1` 부터 구현 (가장 신호가 또렷한 축)
-- [ ] train/val/test 분리 스플릿 정의
-- [ ] 프롬프트 최적화 루프 드라이버 (LLM 제안 → val 채택/폐기 → early stopping)
+루프와 과적합 가드만 라이브러리가 책임지고, *추출*과 *프롬프트 수정*은 주입한다.
+
+```python
+from doc_ingest import Sample, optimize_prompt, final_test
+
+train = [Sample(path, reference=gold) for ...]   # 정답지 분리
+val   = [...]
+test  = [...]  # 끝까지 안 본다
+
+def extract_fn(prompt, path):     # 당신의 LLM/엔진 호출
+    ...                           # -> ExtractResult
+
+def propose_fn(prompt, feedback): # LLM 이 feedback.worst() 보고 프롬프트 수정안
+    ...                           # -> 새 prompt 문자열
+
+res = optimize_prompt(
+    initial_prompt, train, val,
+    extract_fn=extract_fn, propose_fn=propose_fn,
+    patience=3,                   # val 3라운드 정체 시 early stop
+)
+print(res.best_prompt, res.best_val)
+final = final_test(res.best_prompt, test, extract_fn)   # 딱 한 번
+```
+
+가드: **val 이 오를 때만 채택**, train↑·val↓ 면 `overfit` 노트 후 폐기,
+patience 라운드 정체 시 `stopped_early`. test 는 `final_test` 에서만 본다.
+
+## 6. 다음 단계
+
+- [x] `tests/fixtures/pdf/<case>/` 픽스처 골격 + 로더(`serialize.load_result`, `conftest.load_case`)
+- [x] `reward.py` 의 `_text_f1`/`_structure`/`_table` 1차 구현 (문서 단위 토큰)
+- [x] 프롬프트 최적화 루프 드라이버 (`optimize.py` — val 채택/폐기 → early stopping)
+- [ ] train/val/test 실제 스플릿 정의 (현재는 호출자가 직접 분리)
+- [ ] `extract_fn`/`propose_fn` 실구현 — LLM 후처리 전략을 strategy 로 등록
+- [ ] `_text_f1` 블록 정렬(bbox/순서) 정밀화, 표 축 TEDS 급으로 교체
+- [ ] 천장 뚫기용 독립 신호(validator 통과율·다운스트림 성공) 보상 혼합

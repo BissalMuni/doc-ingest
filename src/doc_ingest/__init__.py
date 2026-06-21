@@ -5,6 +5,15 @@
 """
 from doc_ingest.extract import extract
 from doc_ingest.models import Block, DocProfile, ExtractResult, PageProfile, Route
+from doc_ingest.optimize import (
+    EvalReport,
+    OptimizeResult,
+    Round,
+    Sample,
+    evaluate,
+    final_test,
+    optimize_prompt,
+)
 from doc_ingest.reward import RewardBreakdown, RewardWeights, mean_reward, reward
 from doc_ingest.serialize import dump_result, load_result, result_from_dict, result_to_dict
 from doc_ingest.validators.base import ValidationReport, Validator
@@ -28,5 +37,13 @@ __all__ = [
     "result_from_dict",
     "dump_result",
     "load_result",
+    # Path A 프롬프트 최적화 루프
+    "optimize_prompt",
+    "evaluate",
+    "final_test",
+    "Sample",
+    "EvalReport",
+    "OptimizeResult",
+    "Round",
 ]
 __version__ = "0.1.0"
