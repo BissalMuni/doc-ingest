@@ -85,6 +85,28 @@ result = extract("ordinance.pdf", validators=[ArticleSequenceValidator()])
 3. 적재된 케이스를 `tests/fixtures/pdf/<case>/` 로 박제 (input.pdf + expected.json)
 4. 회귀 테스트가 영구히 보호 → 일회성으로 버려지지 않음
 
+## Path A 프롬프트 최적화 (Claude CLI 백엔드)
+
+외부엔진 1차 추출 위에 LLM 후처리 프롬프트를 얹고, *이미 잘 된 파싱을 정답*으로
+점수(reward)를 매겨 프롬프트를 끌어올린다. LLM 은 **Claude Code CLI(`claude -p`)**
+로 호출하므로 Anthropic API 키·과금 없이 **Max 구독 OAuth** 를 그대로 쓴다.
+
+```python
+from doc_ingest import optimize_prompt, final_test, train_val_test_split
+from doc_ingest.llm import make_extract_fn, make_propose_fn
+
+tr, va, te = train_val_test_split(samples, seed=0)
+res = optimize_prompt(
+    initial_prompt, tr, va,
+    extract_fn=make_extract_fn(model="sonnet"),   # 1차 추출 → claude 후처리
+    propose_fn=make_propose_fn(model="opus"),     # worst 사례 보고 프롬프트 개선
+    patience=3,
+)
+final = final_test(res.best_prompt, te, make_extract_fn(model="sonnet"))  # 끝에 딱 한 번
+```
+
+설계 배경·과적합 가드는 [`docs/rl-parsing.md`](docs/rl-parsing.md) 참고.
+
 ## 주의
 
 - opendataloader 추출 품질은 PDF 의 임베드 폰트/인코딩에 의존한다. 폰트에 글리프가

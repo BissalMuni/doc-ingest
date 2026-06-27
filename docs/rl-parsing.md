@@ -266,7 +266,30 @@ patience 라운드 정체 시 `stopped_early`. test 는 `final_test` 에서만 �
 - [x] `tests/fixtures/pdf/<case>/` 픽스처 골격 + 로더(`serialize.load_result`, `conftest.load_case`)
 - [x] `reward.py` 의 `_text_f1`/`_structure`/`_table` 1차 구현 (문서 단위 토큰)
 - [x] 프롬프트 최적화 루프 드라이버 (`optimize.py` — val 채택/폐기 → early stopping)
-- [ ] train/val/test 실제 스플릿 정의 (현재는 호출자가 직접 분리)
-- [ ] `extract_fn`/`propose_fn` 실구현 — LLM 후처리 전략을 strategy 로 등록
-- [ ] `_text_f1` 블록 정렬(bbox/순서) 정밀화, 표 축 TEDS 급으로 교체
-- [ ] 천장 뚫기용 독립 신호(validator 통과율·다운스트림 성공) 보상 혼합
+- [x] train/val/test 실제 스플릿 헬퍼 (`split.train_val_test_split` — 결정적 seed + stratify)
+- [x] `_text_f1` 블록 정렬(토큰 겹침 greedy + bbox IoU tie-break) 정밀화, 표 축 셀(블록) 정렬로 교체
+      (완전한 TEDS 는 셀 그리드 메타데이터가 생기면 교체 — Block 에 그리드 없음)
+- [x] 천장 뚫기용 독립 신호 보상 혼합 (`RewardWeights.independent` + `reward(independent=)`,
+      `validator_pass_rate`, `optimize` 의 `independent_fn` 훅)
+- [x] `extract_fn`/`propose_fn` 실구현 — **Claude Code CLI(`claude -p`, Max 구독 OAuth)** 로
+      구현. `doc_ingest.llm`: `ClaudeCLI` 러너 + `make_extract_fn`/`make_propose_fn` 팩토리 +
+      production 등록용 `LLMPostProcessStrategy`. API 키·과금 없음(`--bare` 금지: OAuth 안 읽음).
+
+### 실제 루프 돌리는 법 (Claude CLI 백엔드)
+
+```python
+from doc_ingest import optimize_prompt, final_test, train_val_test_split
+from doc_ingest.llm import make_extract_fn, make_propose_fn
+
+tr, va, te = train_val_test_split(samples, seed=0)   # 정답지 분리
+res = optimize_prompt(
+    initial_prompt, tr, va,
+    extract_fn=make_extract_fn(model="sonnet"),      # 1차 추출 → claude 후처리
+    propose_fn=make_propose_fn(model="opus"),        # worst 사례 보고 프롬프트 개선
+    patience=3,
+)
+print(res.best_prompt, res.best_val)
+final = final_test(res.best_prompt, te, make_extract_fn(model="sonnet"))  # 딱 한 번
+```
+
+남은 후속(선택): 표 축 완전 TEDS(셀 그리드 메타 필요), 실제 다문서 정답지 수집·박제.
