@@ -92,45 +92,87 @@ def _normalize(text: str) -> str:
     return text.strip().casefold()
 
 
-def _tokens(blocks: list[Block], *, kinds: tuple[str, ...] | None = None) -> Counter:
-    """블록들의 텍스트를 정규화해 토큰 멀티셋(Counter)으로 만든다.
-
-    kinds 가 주어지면 해당 종류의 블록만 센다(예: 표만).
-    """
-    counter: Counter = Counter()
-    for b in blocks:
-        if kinds is not None and not _kind_in(b.kind, kinds):
-            continue
-        counter.update(_normalize(b.text).split())
-    return counter
-
-
 def _kind_in(kind: str, needles: tuple[str, ...]) -> bool:
     k = (kind or "").lower()
     return any(n in k for n in needles)
 
 
-def _multiset_f1(pred: Counter, gold: Counter) -> float:
-    """토큰 멀티셋 F1. 양쪽 다 비면 1.0(비교 대상 없음 = 일치로 본다)."""
+# --- 블록 정렬 (matching) --------------------------------------------------
+
+def _block_tokens(b: Block) -> Counter:
+    """블록 하나의 정규화 토큰 멀티셋."""
+    return Counter(_normalize(b.text).split())
+
+
+def _bbox_iou(a, b) -> float:
+    """두 bbox(x0,y0,x1,y1) 의 IoU. 한쪽이라도 없으면 0."""
+    if not a or not b:
+        return 0.0
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    ix0, iy0 = max(ax0, bx0), max(ay0, by0)
+    ix1, iy1 = min(ax1, bx1), min(ay1, by1)
+    iw, ih = max(0.0, ix1 - ix0), max(0.0, iy1 - iy0)
+    inter = iw * ih
+    if inter <= 0:
+        return 0.0
+    area_a = max(0.0, ax1 - ax0) * max(0.0, ay1 - ay0)
+    area_b = max(0.0, bx1 - bx0) * max(0.0, by1 - by0)
+    union = area_a + area_b - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _aligned_token_f1(pred: list[Block], gold: list[Block]) -> float:
+    """블록을 정렬한 뒤 *짝지어진 블록 안에서만* 겹친 토큰으로 F1 을 낸다.
+
+    문서 전체 토큰 가방(bag)과 달리, 같은 토큰이라도 *다른 블록*에 흩어져 있으면
+    겹침으로 치지 않는다 → 블록 경계가 어긋난(읽기순서가 망가진) 추출에 패널티.
+    정렬은 토큰 겹침이 큰 쌍부터 greedy, 동률이면 bbox IoU 로 가른다.
+    짝 못 지은 블록의 토큰은 분모에만 남아 precision/recall 을 깎는다.
+    """
     if not pred and not gold:
         return 1.0
-    overlap = sum((pred & gold).values())
-    if overlap == 0:
+    ptok = [_block_tokens(b) for b in pred]
+    gtok = [_block_tokens(b) for b in gold]
+    total_pred = sum(sum(c.values()) for c in ptok)
+    total_gold = sum(sum(c.values()) for c in gtok)
+    if total_pred == 0 and total_gold == 0:
+        return 1.0
+
+    candidates = []
+    for i, pi in enumerate(ptok):
+        for j, gj in enumerate(gtok):
+            ov = sum((pi & gj).values())
+            if ov > 0:
+                candidates.append((ov, _bbox_iou(pred[i].bbox, gold[j].bbox), i, j))
+    candidates.sort(key=lambda t: (t[0], t[1]), reverse=True)
+
+    used_p: set[int] = set()
+    used_g: set[int] = set()
+    overlap = 0
+    for ov, _iou, i, j in candidates:
+        if i in used_p or j in used_g:
+            continue
+        used_p.add(i)
+        used_g.add(j)
+        overlap += ov
+
+    if overlap == 0 or total_pred == 0 or total_gold == 0:
         return 0.0
-    precision = overlap / sum(pred.values())
-    recall = overlap / sum(gold.values())
+    precision = overlap / total_pred
+    recall = overlap / total_gold
     return 2 * precision * recall / (precision + recall)
 
 
 # --- 축별 채점 -------------------------------------------------------------
 
 def _text_f1(pred: list[Block], gold: list[Block]) -> float:
-    """블록 텍스트의 토큰 F1 (문서 단위 멀티셋).
+    """블록 정렬 기반 토큰 F1.
 
-    블록 단위 정렬(matching) 없이 문서 전체 토큰 가방으로 먼저 잡는다 — 신호가
-    가장 또렷한 1차 구현. 추후 bbox/순서 기반 블록 정렬로 정밀화 가능.
+    블록을 bbox/토큰겹침으로 짝지은 뒤 짝 안에서 겹친 토큰으로 F1 을 낸다 —
+    문서 전체 토큰 가방보다 읽기순서/블록경계 붕괴에 민감하다.
     """
-    return _multiset_f1(_tokens(pred), _tokens(gold))
+    return _aligned_token_f1(pred, gold)
 
 
 def _structure_score(pred: list[Block], gold: list[Block]) -> float:
@@ -149,14 +191,16 @@ def _structure_score(pred: list[Block], gold: list[Block]) -> float:
 
 
 def _table_accuracy(pred: list[Block], gold: list[Block]) -> float:
-    """표 텍스트 토큰 F1 (셀 정확도의 1차 근사).
+    """표 셀(블록) 정렬 기반 토큰 F1.
 
-    양쪽 모두 표가 없으면 1.0(감점 없음). 한쪽에만 있으면 멀티셋 F1 이 자연히
-    0 쪽으로 떨어진다. 추후 셀 그리드 정렬 + TEDS 류로 정밀화 가능.
+    표류 블록(table/cell/row)만 추려 _aligned_token_f1 으로 짝지어 채점한다 —
+    셀 단위 정렬에 가까워, 전체 표 토큰을 한 가방에 쏟던 1차 구현보다 셀이
+    뒤섞인 표에 민감하다. 양쪽 다 표가 없으면 1.0(감점 없음), 한쪽에만 있으면 0.
+    (완전한 TEDS 는 셀 그리드 메타데이터가 필요 — Block 에 그리드가 생기면 교체.)
     """
-    pred_t = _tokens(pred, kinds=_TABLE_KINDS)
-    gold_t = _tokens(gold, kinds=_TABLE_KINDS)
-    return _multiset_f1(pred_t, gold_t)
+    pred_t = [b for b in pred if _kind_in(b.kind, _TABLE_KINDS)]
+    gold_t = [b for b in gold if _kind_in(b.kind, _TABLE_KINDS)]
+    return _aligned_token_f1(pred_t, gold_t)
 
 
 def _b_kind(b: Block) -> str:

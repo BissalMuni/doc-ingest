@@ -9,8 +9,8 @@ def _result(blocks):
     return ExtractResult(path="x", strategy="s", route=Route.TEXT_LAYER, blocks=blocks)
 
 
-def _para(text, kind="paragraph"):
-    return Block(kind=kind, text=text, page_no=1)
+def _para(text, kind="paragraph", bbox=None):
+    return Block(kind=kind, text=text, page_no=1, bbox=bbox)
 
 
 def test_identical_scores_one():
@@ -67,3 +67,31 @@ def test_mean_reward_averages():
     # 첫 쌍 total=1.0, 둘째 쌍 text=0 이지만 구조 일치 → 평균은 0.5~1.0 사이
     m = mean_reward(pairs)
     assert 0.5 <= m < 1.0
+
+
+# --- ③ 블록 정렬 -----------------------------------------------------------
+
+def test_block_alignment_penalizes_scrambled_blocks():
+    # 토큰 가방은 같지만 블록 경계가 어긋남 → 정렬 기반은 만점이 아니어야 함
+    gold = _result([_para("alpha beta"), _para("gamma delta")])
+    scrambled = _result([_para("alpha delta"), _para("gamma beta")])
+    w = RewardWeights(text=1.0, structure=0.0, table=0.0)
+    assert reward(scrambled, gold, weights=w).text_f1 < 1.0
+
+
+def test_bbox_iou_breaks_tie_to_correct_block():
+    # 같은 텍스트의 두 블록 → bbox 가 가까운 쪽으로 정렬되어 만점
+    gold = _result([
+        _para("dup", bbox=(0, 0, 10, 10)),
+        _para("dup", bbox=(0, 100, 10, 110)),
+    ])
+    pred = copy.deepcopy(gold)
+    w = RewardWeights(text=1.0, structure=0.0, table=0.0)
+    assert reward(pred, gold, weights=w).text_f1 == 1.0
+
+
+def test_table_cell_alignment_scores_partial():
+    gold = _result([_para("1 2", kind="cell"), _para("3 4", kind="cell")])
+    pred = _result([_para("1 2", kind="cell"), _para("9 9", kind="cell")])
+    rep = reward(pred, gold)
+    assert 0.0 < rep.table < 1.0
