@@ -16,6 +16,7 @@ from doc_ingest.optimize import (
 )
 from doc_ingest.reward import RewardBreakdown, RewardWeights, mean_reward, reward
 from doc_ingest.serialize import dump_result, load_result, result_from_dict, result_to_dict
+from doc_ingest.split import Split, train_val_test_split
 from doc_ingest.validators.base import ValidationReport, Validator
 
 __all__ = [
@@ -32,6 +33,9 @@ __all__ = [
     "mean_reward",
     "RewardWeights",
     "RewardBreakdown",
+    # 정답지 분리 — train/val/test
+    "train_val_test_split",
+    "Split",
     # 직렬화 — expected.json 박제/로드
     "result_to_dict",
     "result_from_dict",
