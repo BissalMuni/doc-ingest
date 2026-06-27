@@ -1,5 +1,5 @@
 """Path A 최적화 루프 드라이버 테스트 (모의 extract/propose 로 루프 로직 검증)."""
-from doc_ingest import Sample, evaluate, optimize_prompt
+from doc_ingest import RewardWeights, Sample, evaluate, optimize_prompt
 from doc_ingest.models import Block, ExtractResult, Route
 
 
@@ -93,6 +93,36 @@ def test_overfit_note_when_train_up_val_flat():
     )
     assert res.best_prompt == "bad"
     assert any("overfit" in r.note for r in res.rounds)
+
+
+def test_independent_fn_lifts_prompt_past_reference_ceiling():
+    # 두 프롬프트 모두 레퍼런스를 똑같이(완벽히) 흉내냄 → 흉내 축만으론 동점.
+    # 독립 신호(meta 에 새긴 통과 여부)가 "better" 에서만 1 → val 에서 채택.
+    def extract(prompt, path):
+        r = _result("a b c")  # 텍스트/구조/표 축은 늘 만점
+        r.meta["passed"] = prompt == "better"
+        return r
+
+    def independent_fn(result):
+        return 1.0 if result.meta.get("passed") else 0.0
+
+    def propose(prompt, feedback):
+        return "better"
+
+    w = RewardWeights(text=0.5, structure=0.0, table=0.0, independent=0.5)
+    res = optimize_prompt(
+        "base",
+        _samples(2, "tr"),
+        _samples(2, "va"),
+        extract_fn=extract,
+        propose_fn=propose,
+        weights=w,
+        independent_fn=independent_fn,
+        patience=3,
+    )
+    # 흉내 축만 보면 동점이라 폐기됐겠지만, 독립 신호 덕에 "better" 채택
+    assert res.best_prompt == "better"
+    assert res.best_val > 0.5
 
 
 def test_on_round_callback_fires():

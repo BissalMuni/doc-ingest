@@ -1,8 +1,9 @@
 """보상(채점) 함수 테스트."""
 import copy
 
-from doc_ingest import RewardWeights, mean_reward, reward
+from doc_ingest import RewardWeights, mean_reward, reward, validator_pass_rate
 from doc_ingest.models import Block, ExtractResult, Route
+from doc_ingest.validators.base import ValidationReport
 
 
 def _result(blocks):
@@ -95,3 +96,48 @@ def test_table_cell_alignment_scores_partial():
     pred = _result([_para("1 2", kind="cell"), _para("9 9", kind="cell")])
     rep = reward(pred, gold)
     assert 0.0 < rep.table < 1.0
+
+
+# --- ④ 독립 신호 (천장 뚫기) ----------------------------------------------
+
+class _OkValidator:
+    name = "ok"
+
+    def validate(self, result):
+        return ValidationReport(ok=True)
+
+
+class _FailValidator:
+    name = "fail"
+
+    def validate(self, result):
+        return ValidationReport(ok=False, issues=["nope"])
+
+
+def test_validator_pass_rate():
+    r = _result([_para("x")])
+    assert validator_pass_rate(r, []) == 1.0
+    assert validator_pass_rate(r, [_OkValidator(), _FailValidator()]) == 0.5
+    assert validator_pass_rate(r, [_OkValidator()]) == 1.0
+
+
+def test_independent_signal_off_by_default():
+    pred = _result([_para("a b c")])
+    gold = copy.deepcopy(pred)
+    # 독립 가중치 0(기본) → independent 인자를 줘도 총점 불변
+    base = reward(pred, gold).total
+    assert reward(pred, gold, independent=0.0).total == base
+    assert reward(pred, gold, independent=1.0).total == base
+
+
+def test_independent_signal_mixes_when_weighted():
+    pred = _result([_para("a b c")])
+    gold = copy.deepcopy(pred)  # 세 축 모두 1.0
+    w = RewardWeights(text=0.4, structure=0.3, table=0.3, independent=0.0)
+    # 위 가중치는 합 1.0, 세 축 만점 → total 1.0
+    assert abs(reward(pred, gold, weights=w).total - 1.0) < 1e-9
+    # 독립 축을 켜고 신호 0.5 를 주면 그만큼 끌어내린다
+    w2 = RewardWeights(text=0.4, structure=0.3, table=0.1, independent=0.2)
+    rep = reward(pred, gold, weights=w2, independent=0.5)
+    assert rep.independent == 0.5
+    assert abs(rep.total - (0.4 + 0.3 + 0.1 + 0.2 * 0.5)) < 1e-9

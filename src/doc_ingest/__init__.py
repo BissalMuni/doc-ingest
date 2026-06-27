@@ -14,7 +14,13 @@ from doc_ingest.optimize import (
     final_test,
     optimize_prompt,
 )
-from doc_ingest.reward import RewardBreakdown, RewardWeights, mean_reward, reward
+from doc_ingest.reward import (
+    RewardBreakdown,
+    RewardWeights,
+    mean_reward,
+    reward,
+    validator_pass_rate,
+)
 from doc_ingest.serialize import dump_result, load_result, result_from_dict, result_to_dict
 from doc_ingest.split import Split, train_val_test_split
 from doc_ingest.validators.base import ValidationReport, Validator
@@ -33,6 +39,7 @@ __all__ = [
     "mean_reward",
     "RewardWeights",
     "RewardBreakdown",
+    "validator_pass_rate",
     # 정답지 분리 — train/val/test
     "train_val_test_split",
     "Split",

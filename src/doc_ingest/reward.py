@@ -21,11 +21,18 @@ _TABLE_KINDS = ("table", "cell", "row")
 
 @dataclass
 class RewardWeights:
-    """축별 가중치. 합이 1이 되도록 권장(강제는 아님)."""
+    """축별 가중치. 합이 1이 되도록 권장(강제는 아님).
+
+    independent 는 레퍼런스를 *흉내내는* 세 축(text/structure/table)과 달리
+    레퍼런스와 독립인 신호(validator 통과율·다운스트림 성공)에 주는 가중치다.
+    기본 0 → 끄면 순수 Path A(레퍼런스 흉내, 천장=레퍼런스 품질). 0보다 키우면
+    레퍼런스 품질이라는 천장을 뚫는 쪽으로 끌어당긴다(docs/rl-parsing.md §1).
+    """
 
     text: float = 0.5  # 블록 텍스트 F1
     structure: float = 0.3  # 읽기순서/블록종류 일치
     table: float = 0.2  # 표 셀 정확도
+    independent: float = 0.0  # 천장 뚫기용 독립 신호 (기본 끔)
 
 
 @dataclass
@@ -35,6 +42,7 @@ class RewardBreakdown:
     text_f1: float = 0.0
     structure: float = 0.0
     table: float = 0.0
+    independent: float = 0.0
     total: float = 0.0
     detail: dict = field(default_factory=dict)
 
@@ -43,6 +51,7 @@ class RewardBreakdown:
             "text_f1": self.text_f1,
             "structure": self.structure,
             "table": self.table,
+            "independent": self.independent,
             "total": self.total,
             "detail": self.detail,
         }
@@ -53,20 +62,46 @@ def reward(
     reference: ExtractResult,
     *,
     weights: RewardWeights | None = None,
+    independent: float | None = None,
 ) -> RewardBreakdown:
-    """result 가 reference(정답)에 얼마나 가까운지 0~1 로 채점한다."""
+    """result 가 reference(정답)에 얼마나 가까운지 0~1 로 채점한다.
+
+    independent 는 레퍼런스와 무관한 외부 신호(0~1) — 예: validator 통과율
+    (validator_pass_rate) 또는 다운스트림 성공률. weights.independent 가 0보다
+    클 때만 총점에 섞인다. None 이면 0 으로 본다(축이 비활성이면 영향 없음).
+    """
     w = weights or RewardWeights()
     text_f1 = _text_f1(result.blocks, reference.blocks)
     structure = _structure_score(result.blocks, reference.blocks)
     table = _table_accuracy(result.blocks, reference.blocks)
-    total = w.text * text_f1 + w.structure * structure + w.table * table
+    indep = 0.0 if independent is None else independent
+    total = (
+        w.text * text_f1
+        + w.structure * structure
+        + w.table * table
+        + w.independent * indep
+    )
     return RewardBreakdown(
         text_f1=text_f1,
         structure=structure,
         table=table,
+        independent=indep,
         total=total,
         detail={"weights": vars(w)},
     )
+
+
+def validator_pass_rate(result: ExtractResult, validators) -> float:
+    """validator 통과율(0~1) — 천장 뚫기용 독립 신호.
+
+    각 validator.validate(result).ok 의 True 비율. reference 를 안 보고 *규칙*으로
+    만 채점하므로 레퍼런스 품질 천장과 독립이다. validator 가 없으면 1.0.
+    reward(independent=...) 에 그대로 넣어 쓴다.
+    """
+    validators = list(validators)
+    if not validators:
+        return 1.0
+    return sum(1 for v in validators if v.validate(result).ok) / len(validators)
 
 
 def mean_reward(pairs: list[tuple[ExtractResult, ExtractResult]]) -> float:
